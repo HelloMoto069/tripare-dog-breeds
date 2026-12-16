@@ -1,0 +1,28 @@
+Architecture
+Bare React Native CLI (0.76, not Expo) + TypeScript strict (noUncheckedIndexedAccess, noImplicitOverride). Three-layer split: api/ (HTTP + normalisation), store/ (Zustand for filters/network/sync meta), server cache (React Query 5). React Navigation 7 native-stack + react-native-tab-view for breed detail tabs.
+
+Offline-first
+React Query's QueryClient is hydrated through AsyncStorage persister on cold start, so the full breed list and detail payloads survive app kills and airplane mode. staleTime: 24h, gcTime: 7d. A lightweight networkStore (NetInfo listener) flips a top banner and switches queries to networkMode: 'offlineFirst' so cached data renders instantly while a background refetch runs.
+
+API strategy - deviation from brief
+Brief mentions 6 paginated requests. The real Dog API v2 swagger exposes page[size] up to 1000 and does not support include= for groups. So I fetch all ~300 breeds in a single call (page[size]=1000) and inline the attributes.images + attributes.traits.temperament fields that are already returned per resource - faster cold start, no client-side dedup, fewer failure points. Groups come from a separate /groups call. Two-tier retry with exponential backoff + timeout; errors normalised to {kind: 'network'|'http'|'parse', message}.
+
+List performance
+FlatList with a flattened ListItem union (header | breed), precomputed offsets, and getItemLayout returning O(1) layout - no measurement work on scroll. Render windows sized to the viewport via useWindowDimensions so smaller devices don't over-render. React.memo on breed id keeps row re-renders to zero during filter changes. Sticky section headers, group-wise collapsible toggle.
+
+UX
+Modern warm-neutral palette, full light/dark via a ThemeProvider reading useColorScheme(). Filter sheet (group, size, temperament, exercise minutes) with active-filter chip strip + clear-all. Breed detail: swipeable Overview/Traits/Gallery tabs; gallery supports swipe and left/right 25% tap zones with tappable pagination dots.
+
+State management choice - Zustand over Redux
+Three isolated client-state slices (~50 lines total). Redux would have added @reduxjs/toolkit + provider + slice boilerplate for state that's genuinely local. Zustand gives selector-based subscriptions out of the box, no Provider, and composes cleanly with React Query which owns all server state.
+
+Testing & CI
+Jest unit tests for reducers/normalisers, Detox E2E config + typecheck job in CI, GitHub Actions running lint + typecheck + tests + e2e-typecheck on every push. Error boundary at root; sync-meta store records lastSync/lastAttempt for the offline banner.
+
+Trade-offs I'd revisit with more time
+
+Image prefetch warm-up on idle for above-the-fold breed covers
+Reanimated-driven filter sheet (currently uses stock Modal) - kept out to preserve bundle size
+Pull-to-refresh on list (groups already refetch on focus)
+
+Repo is ready to run with npm i && npx react-native run-android / run-ios; CI green on main.
