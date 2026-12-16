@@ -35,7 +35,7 @@ const ROW_H = 84;
 const HEADER_H = 40;
 
 type ListItem =
-  | {kind: 'header'; title: string; count: number; key: string}
+  | {kind: 'header'; title: string; count: number; collapsed: boolean; key: string}
   | {kind: 'breed'; breed: Breed; key: string};
 
 export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>) {
@@ -46,6 +46,7 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
   const isOnline = useNetworkStore(s => s.isOnline);
   const lastSuccessAt = useSyncStore(s => s.lastSuccessAt);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const query = useFiltersStore(s => s.query);
   const setQuery = useFiltersStore(s => s.setQuery);
 
@@ -54,16 +55,35 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
   );
   const filterCount = useMemo(() => activeFilterCount(appliedFilters), [appliedFilters]);
 
+  const toggleSection = useCallback((title: string) => {
+    setCollapsed(prev => {
+      const next = new Set(prev);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      return next;
+    });
+  }, []);
+
   // Flatten sections into a single virtualizable array; precompute offsets so
-  // getItemLayout is O(1) during fast scrolls.
+  // getItemLayout is O(1) during fast scrolls. Collapsed sections contribute
+  // their header only — breed rows are skipped entirely so virtualization math
+  // stays correct.
   const {items, offsets} = useMemo(() => {
     const flat: ListItem[] = [];
     const off: number[] = [];
     let y = 0;
     for (const sec of sections) {
-      flat.push({kind: 'header', title: sec.title, count: sec.data.length, key: `h-${sec.title}`});
+      const isCollapsed = collapsed.has(sec.title);
+      flat.push({
+        kind: 'header',
+        title: sec.title,
+        count: sec.data.length,
+        collapsed: isCollapsed,
+        key: `h-${sec.title}`,
+      });
       off.push(y);
       y += HEADER_H;
+      if (isCollapsed) continue;
       for (const b of sec.data) {
         flat.push({kind: 'breed', breed: b, key: b.id});
         off.push(y);
@@ -71,7 +91,7 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
       }
     }
     return {items: flat, offsets: off};
-  }, [sections]);
+  }, [sections, collapsed]);
 
   const onPressBreed = useCallback(
     (b: Breed) => navigation.navigate('BreedDetail', {id: b.id, name: b.name}),
@@ -83,7 +103,12 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
       if (item.kind === 'header') {
         return (
           <View style={{paddingHorizontal: t.spacing.lg, height: HEADER_H, justifyContent: 'flex-end'}}>
-            <SectionHeader title={item.title} count={item.count} />
+            <SectionHeader
+              title={item.title}
+              count={item.count}
+              collapsed={item.collapsed}
+              onToggle={() => toggleSection(item.title)}
+            />
           </View>
         );
       }
@@ -93,7 +118,7 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
         </View>
       );
     },
-    [onPressBreed, t.spacing.lg],
+    [onPressBreed, t.spacing.lg, toggleSection],
   );
 
   const keyExtractor = useCallback((i: ListItem) => i.key, []);

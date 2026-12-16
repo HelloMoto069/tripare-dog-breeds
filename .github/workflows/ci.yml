@@ -37,23 +37,22 @@ jobs:
         env:
           CI: true
 
-  e2e-android:
-    name: Detox · Android (dry run)
+  e2e-typecheck:
+    name: Detox · E2E typecheck
     runs-on: ubuntu-latest
     needs: js
-    # The native folders are generated per-checkout (see README) rather than
-    # committed, so a full emulator build runs locally. CI validates the Detox
-    # spec parses and the test file compiles — a real device matrix lives on
-    # a self-hosted runner.
-    if: false
+    # A full Android emulator run needs KVM (not available on GitHub-hosted
+    # Linux runners) and the per-checkout native folders (generated locally,
+    # see README). What we CAN validate here is that the Detox spec still
+    # compiles against the latest types — catches drift in testIDs / matchers
+    # before the device run on a self-hosted runner.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
-      - run: npm ci --no-audit --no-fund --prefer-offline
-      - name: Verify Detox config parses
-        run: npx detox config
-      - name: Compile E2E TypeScript
-        run: npx tsc --noEmit -p e2e/tsconfig.json
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+      - name: Compile Detox spec
+        run: npm run e2e:typecheck --silent
