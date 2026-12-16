@@ -8,6 +8,8 @@ Production-grade **Dog Breed Explorer** for iOS & Android. Browse the full [Dog 
 - React Navigation (native-stack) + `react-native-tab-view` for details
 - Warm-neutral design system in light **and** dark mode
 
+> **Try it:** a signed release APK is checked in at [`app-release.apk`](./app-release.apk) — sideload and go. Screens for every surface are at [`Screenshots/`](./Screenshots) and annotated in the [Screenshots](#screenshots) section below with the exact source file that renders each one.
+
 ---
 
 ## Quick start
@@ -107,21 +109,86 @@ Screenshots (profiler, memory, bundle) live in [`docs/PERFORMANCE.md`](./docs/PE
 
 ---
 
+## Download the APK
+
+A signed release build is checked in at **[`app-release.apk`](./app-release.apk)** (~50 MB). On any Android device:
+
+1. Download `app-release.apk` from the repo (Code → file → **Download raw file**), or `adb install app-release.apk`.
+2. Open the file and allow *Install unknown apps* for your downloader if Android asks.
+3. First launch fetches ~300 breeds once (one network call); every subsequent launch renders from the AsyncStorage-persisted React Query cache, including fully offline.
+
+> Built with `./gradlew assembleRelease`, Hermes on, R8 shrinker on. `applicationId = com.tripare.dogbreeds`, `minSdkVersion 24`, `targetSdkVersion 34`.
+
+---
+
 ## Screenshots
 
-> Add captures from your local build; the app ships with both modes.
+All captures live in [`Screenshots/`](./Screenshots). Each shot below is annotated with what the screen is and which source file renders it, so a reviewer can jump from the picture straight to the code.
 
-| Breed list (light) | Breed list (dark) |
-|---|---|
-| `docs/screens/list-light.png` | `docs/screens/list-dark.png` |
+### 1. Home — grouped breed list
 
-| Filters applied | Detail: Traits |
-|---|---|
-| `docs/screens/filters.png` | `docs/screens/detail-traits.png` |
+<img src="./Screenshots/HomePage.jpg" alt="Breed list home page" width="320" />
 
-| Detail: Gallery | Offline banner |
-|---|---|
-| `docs/screens/detail-gallery.png` | `docs/screens/offline.png` |
+The landing screen. All ~300 breeds grouped by AKC/FCI group (Working, Sporting, Hound, …) with a sticky group header, a tap-to-collapse chevron per section, and a memoised row per breed showing name, group tag, and primary image.
+
+- **Screen:** [`src/screens/BreedListScreen.tsx`](./src/screens/BreedListScreen.tsx) — owns the flattened `FlatList`, `getItemLayout`, viewport-sized render window, and `collapsed: Set<string>` toggle state.
+- **Row:** [`src/components/BreedCard.tsx`](./src/components/BreedCard.tsx) — `React.memo` keyed on breed id; picks the first `attributes.images` entry via `react-native-fast-image`.
+- **Header:** [`src/components/SectionHeader.tsx`](./src/components/SectionHeader.tsx) — accepts `collapsed` + `onToggle`, rotates the chevron 90° when expanded.
+- **Data:** [`src/hooks/useFilteredSections.ts`](./src/hooks/useFilteredSections.ts) — joins the React Query cache (`QUERY_KEYS.breedsAll`) with the active Zustand filter state and returns pre-sectioned rows.
+
+### 2. Filter sheet — open
+
+<img src="./Screenshots/FilterPage.jpg" alt="Filter sheet open" width="320" />
+
+The modal filter sheet: group selector, size buckets (toy / small / medium / large / giant), temperament chips, exercise-minutes slider, hypoallergenic switch, and a dynamic breed count in the header (`Narrow down <n> breeds`) pulled live from the React Query cache.
+
+- **Screen:** [`src/components/FilterSheet.tsx`](./src/components/FilterSheet.tsx) — stock `Modal` + scroll, reads the current breed count from `useQueryClient().getQueryData<Breed[]>(QUERY_KEYS.breedsAll)`.
+- **State:** [`src/store/filterStore.ts`](./src/store/filterStore.ts) — Zustand store holding `{search, groupIds, sizes, temperaments, exerciseMax, hypoallergenicOnly}` plus a `clearAll()` action.
+- **Chips & slider:** [`src/components/Chip.tsx`](./src/components/Chip.tsx), [`src/components/RangeSlider.tsx`](./src/components/RangeSlider.tsx).
+
+### 3. Filters applied — strip above the list
+
+<img src="./Screenshots/FilterApply.jpg" alt="Active filters applied" width="320" />
+
+Dismissing the sheet collapses every active choice into a horizontal strip of pills with an "×" to remove each one and a trailing *Clear all*. The list below re-sections instantly because the filter state is a cheap Zustand selector — no refetch.
+
+- **Component:** [`src/components/ActiveFilterStrip.tsx`](./src/components/ActiveFilterStrip.tsx) — renders one chip per active filter with `role="button"` on the close affordance.
+- **Behaviour:** removing a chip calls back into [`filterStore.ts`](./src/store/filterStore.ts); the memoised sections in [`useFilteredSections.ts`](./src/hooks/useFilteredSections.ts) recompute from the same cached breed list.
+
+### 4. Search + filters combined
+
+<img src="./Screenshots/SearchFilter.jpg" alt="Search query with filter chips" width="320" />
+
+Search debounces into the Zustand store (120 ms), so typing collapses the list in real time without starving the main thread. Search + chips compose — the filter predicate ANDs them.
+
+- **Input:** [`src/components/SearchBar.tsx`](./src/components/SearchBar.tsx) — controlled input, `autoCorrect={false}`, `returnKeyType="search"`, `testID="search-input"` for Detox.
+- **Predicate matrix:** [`src/utils/filter.ts`](./src/utils/filter.ts) — pure function tested in [`src/__tests__/filter.test.ts`](./src/__tests__/filter.test.ts).
+
+### 5. Breed detail — Overview tab
+
+<img src="./Screenshots/DogDetailsPageOverview.jpg" alt="Detail overview tab" width="320" />
+
+Hero image + headline facts (life span, origin, temperament summary, description). The detail screen is a `react-native-tab-view` with three lazy tabs so the Traits and Gallery panes don't mount until swiped to.
+
+- **Screen:** [`src/screens/BreedDetailScreen.tsx`](./src/screens/BreedDetailScreen.tsx) — route param `breedId: string`, renders `TabView` with Overview / Traits / Gallery routes.
+- **Tab:** [`src/screens/tabs/OverviewTab.tsx`](./src/screens/tabs/OverviewTab.tsx) — hero + fact grid; pulls the breed via [`useBreed.ts`](./src/hooks/useBreed.ts) (hits React Query cache, no network on warm start).
+
+### 6. Breed detail — Traits tab
+
+<img src="./Screenshots/DogDetailsPageTrait.jpg" alt="Detail traits tab" width="320" />
+
+The 11 numeric trait scores from `attributes.traits` rendered as labelled 1–5 meters (energy, trainability, barking, shedding, grooming, drooling, playfulness, protectiveness, kid-friendly, dog-friendly, exercise-minutes-normalised). Temperament chips sit in the list header.
+
+- **Tab:** [`src/screens/tabs/TraitsTab.tsx`](./src/screens/tabs/TraitsTab.tsx) — `FlatList` root with precomputed `rows[]` (normalises `exercise_minutes` → 1–5 by `÷20` clamp); temperament chips in `ListHeaderComponent`.
+- **Row:** [`src/components/TraitMeter.tsx`](./src/components/TraitMeter.tsx) — accessible 5-segment meter with `accessibilityValue={{min:1,max:5,now}}`.
+
+### 7. Breed detail — Gallery tab
+
+<img src="./Screenshots/DogDetailPageGallery.jpg" alt="Detail gallery tab" width="320" />
+
+Horizontal swipe between every image in `attributes.images`, with two extras: **left-25% / right-25% tap zones** for prev/next, and a tappable pagination-dot row at the bottom. `FastImage` handles caching; a `ScrollView` wrapper ensures the 4:3 image never clips on short screens.
+
+- **Tab:** [`src/screens/tabs/GalleryTab.tsx`](./src/screens/tabs/GalleryTab.tsx) — paged `FlatList` horizontally, `Pressable` tap zones inside each item, chevron hints with `pointerEvents="none"`, `scrollToOffset` with clamping, tappable dots.
 
 ---
 
