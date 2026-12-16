@@ -9,12 +9,14 @@ import {
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {useTheme} from '@/theme/ThemeProvider';
 import {useFiltersStore} from '@/store/filtersStore';
+import {QUERY_KEYS} from '@/storage/queryClient';
+import {useQueryClient} from '@tanstack/react-query';
 import {Typo} from './Text';
 import {Chip} from './Chip';
 import {CloseIcon} from './icons';
 import {SIZE_BAND_LABEL, SIZE_BAND_ORDER} from '@/utils/sizeBuckets';
 import {activeFilterCount} from '@/utils/filter';
-import type {CoatLength, Group, TraitKey} from '@/types/domain';
+import type {Breed, CoatLength, Group, TraitKey} from '@/types/domain';
 
 type Props = {
   visible: boolean;
@@ -35,6 +37,8 @@ export function FilterSheet({visible, onClose, groups}: Props) {
   const t = useTheme();
   const f = useFiltersStore();
   const count = useMemo(() => activeFilterCount(f), [f]);
+  const qc = useQueryClient();
+  const totalBreeds = qc.getQueryData<Breed[]>(QUERY_KEYS.breedsAll)?.length ?? 0;
 
   return (
     <Modal
@@ -59,7 +63,11 @@ export function FilterSheet({visible, onClose, groups}: Props) {
             <View style={{flex: 1}}>
               <Typo variant="title">Filters</Typo>
               <Typo variant="caption" tone="muted">
-                {count > 0 ? `${count} active` : 'Narrow down 283 breeds'}
+                {count > 0
+                  ? `${count} active`
+                  : totalBreeds
+                    ? `Narrow down ${totalBreeds} breeds`
+                    : 'Narrow down breeds'}
               </Typo>
             </View>
             <Pressable accessibilityLabel="Close filters" onPress={onClose} hitSlop={10}>

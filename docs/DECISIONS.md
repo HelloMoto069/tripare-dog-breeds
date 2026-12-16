@@ -6,7 +6,7 @@
 
 **Why:** Breeds are server data with clear fetch/stale semantics. React Query owns that story (retries, dedup, persistence, reconnect, background refetch) so I don't reinvent it. The remaining state — the filter sheet, the current search text, which filters are active — is genuinely client state, so Zustand's 1 KB store beats shipping Redux Toolkit for five slices. Jotai would be fine too; Zustand just has a slimmer API for a code base this size.
 
-**What I rejected:** Redux Toolkit (too much boilerplate for ~4 pieces of client state), raw Context (would re-render every child on any filter change — death for a 283-row list).
+**What I rejected:** Redux Toolkit (too much boilerplate for ~4 pieces of client state), raw Context (would re-render every child on any filter change — death for a ~300-row list).
 
 ## Data persistence: AsyncStorage via React Query's persister
 
@@ -25,11 +25,12 @@
 
 ## Payload richness vs. row count
 
-The brief calls it out explicitly: these 283 rows are *not* flat. Each row carries nested traits (11 numbers), coat info, origin, up to 9 image refs, and the `included` dedup work from JSON:API. Measured on the test device, the whole normalised `Breed[]` is ~300 KB JSON / ~1.8 MB in-memory. That's totally fine for the list, but it matters for scroll perf because:
+The brief calls it out explicitly: these ~300 rows are *not* flat. Each row carries nested traits (11 numbers inside `attributes.traits`), coat info, origin, and up to 9 inline image refs with thumb/medium/large/attribution. The whole normalised `Breed[]` is ~300–400 KB JSON / ~1.8 MB in-memory. That's totally fine for the list, but it matters for scroll perf because:
 
-- `BreedCard` is `React.memo` on `breed.id` — a passing prop change elsewhere (e.g. theme) won't rerender every row.
+- `BreedCard` is `React.memo` on `breed.id` — a prop change elsewhere (e.g. theme) won't rerender every row.
 - The list only reads `thumbUrl`, `name`, `groupName`, `sizeBand`, `hypoallergenic` — all shallow — so the memoised comparison stays cheap.
-- Filter/group work runs once in `useFilteredSections` (`useMemo`), not per-row.
+- Filter/group work runs once in `useFilteredSections` (`useMemo`), not per row.
+- `FlatList` + flattened section headers + `getItemLayout` → O(1) scroll offsets; windowing is sized from `useWindowDimensions` so first-paint stays similar on a tall tablet vs. a compact phone.
 
 The alternative — fetching only skeleton rows for the list and hydrating detail on tap — would save memory but double the time-to-interactive on cold boot, which is the harder metric to recover.
 
@@ -46,11 +47,13 @@ The alternative — fetching only skeleton rows for the list and hydrating detai
 
 **Why:** Dog API v2 is a flat read endpoint; shipping axios for one call isn't worth the 30 KB. React Query handles retry across queries; this HTTP layer handles retry *within* one query call. Two retry loops look redundant until you watch what they do: the HTTP retry catches a hiccup mid-fetch (say, a flaky Wi-Fi handshake), React Query retries if the whole thing still ends up throwing — different failure modes, different horizons.
 
-## Parallel vs. sequential page fetch
+## Single-call fetch vs. paginated fan-out
 
-**Pick:** fan-out all 6 pages via `Promise.all`.
+**Pick:** one `GET /breeds?page[size]=1000&filter[has_images]=true`, with a paged fallback preserved.
 
-**Why:** They're independent reads; sequential would be ~6× slower on first load. The API doesn't rate-limit in practice (I tested with 10 parallel reads without issue). If one page fails, we throw and let React Query retry — a half-merged dataset (say, 240/283) is strictly worse UX than cached-plus-banner.
+**Why:** The brief described a 6-page fan-out of 48-per-page merges, but the real swagger (dogapi.dog/api-docs/v2/swagger.json, read Dec 2026) caps `page[size]` at 1000 and falls back to that cap when the parameter is missing — a plain request returns the entire collection. Two-page or six-page merges are pure latency for no benefit, and a half-merged dataset (say 240/340) is strictly worse UX than cached-plus-banner. I kept the paged fallback (`fetchAllBreedsPaged`, 48/page fan-out via `Promise.all`) wired as a graceful degrade: if the server ever rejects the big page size — rate-limiting, policy change, old deploy — we walk `meta.pagination.last` with the small size without a user-visible failure.
+
+The API also has **no `include=` support** (confirmed by a 500 on `?include=group,images`), so group names are enriched client-side by looking up `relationships.group.data.id` against the separately-fetched `/groups` payload inside the breeds query.
 
 ## Navigation: React Navigation (native stack + tab view)
 
@@ -60,4 +63,4 @@ The alternative — fetching only skeleton rows for the list and hydrating detai
 
 ## Why no `any` and why `noUncheckedIndexedAccess`
 
-The API returns loose JSON:API; you can pull a 500 with a mangled `included` and crash the parser. Strict TS + `noUncheckedIndexedAccess` forces the normaliser to confront "this might be undefined" at the point where it is — not at runtime in prod. All runtime boundaries use `unknown` → typed guard (see `BreedsListResponse`).
+The API returns loose JSON:API; one malformed relationship can crash a naive parser. Strict TS + `noUncheckedIndexedAccess` forces the normaliser to confront "this might be undefined" at the point where it is — not at runtime in prod. All runtime boundaries use `unknown` → typed guard (see `BreedsListResponse`).

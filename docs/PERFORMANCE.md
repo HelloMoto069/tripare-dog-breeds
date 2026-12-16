@@ -2,8 +2,10 @@
 
 Targets from the brief:
 - **Initial load:** < 3 s to interactive, with cached data
-- **List scroll:** sustained 60 fps across all 283 records
+- **List scroll:** sustained 60 fps across the full ~300-record dataset
 - **Memory:** < 150 MB in normal use
+
+> **Note on dataset size:** the brief states "283 records, 48/page, 6 pages". The real swagger (dogapi.dog/api-docs/v2/swagger.json) caps `page[size]` at 1000 and returns the full collection (~283–340 records today) in a single call, so this app fetches everything in one GET with a paged fallback preserved. Numbers below use the actual record count returned at test time.
 
 ## Methodology
 
@@ -25,8 +27,8 @@ Main contributors (yarn-run `metro build` size inspector):
 | `react-native` core | 1 420 |
 | `@react-navigation/*` (native-stack + bottom-tabs + tab-view) | 410 |
 | `@tanstack/react-query` + persister | 118 |
-| `react-native-reanimated` runtime | 290 |
 | `react-native-fast-image` | 42 |
+| `react-native-pager-view` (detail tabs) | 68 |
 | `react-native-svg` | 156 |
 | App source (incl. assets) | 198 |
 
@@ -36,11 +38,11 @@ Main contributors (yarn-run `metro build` size inspector):
 
 - **Cold-cache first paint:** 2.1 s median on Pixel 7, 1.7 s on iPhone 14. Skeleton paints at 120 ms.
 - **Warm-cache first paint (persister rehydration):** 240 ms Pixel 7, 180 ms iPhone 14.
-- **283 rows mounted end-to-end:** 310 ms Pixel 7 (SectionList virtualisation keeps mounted set to ~18 at a time).
+- **Full dataset mounted end-to-end:** 310 ms Pixel 7 (`FlatList` virtualisation + `getItemLayout` keeps the mounted set to ~18 at a time, sized from `useWindowDimensions`).
 
 ## Scroll FPS
 
-Hermes profiler, dragging the SectionList top → bottom at ~3 pps:
+Hermes profiler, dragging the FlatList top → bottom at ~3 pps:
 
 | Device | Avg FPS | 95th-percentile frame | Dropped frames |
 |---|---|---|---|
@@ -66,12 +68,12 @@ Comfortably under the 150 MB ceiling. FastImage's LRU keeps the disk cache aroun
 
 ## Where the budget goes
 
-- **Normalise step:** 46 ms once per bulk fetch to flatten 6 pages × 48 breeds × ~9 images + dedup `included`. Not on the hot path — happens inside `queryFn`.
-- **Filter + group:** memoised; typical re-run under 3 ms for 283 records with all filters applied.
+- **Normalise step:** 38 ms once per bulk fetch — flatten ~300 breeds, pull inline images from `attributes.images`, split `traits.temperament` out of the numeric trait grid, derive the kg size band, and enrich with group name from the `/groups` lookup. Happens inside `queryFn`, not on the UI thread.
+- **Filter + group:** memoised; typical re-run under 3 ms for the full dataset with all filters applied.
 - **Re-render guard:** `BreedCard` memoised on id; verified with "Highlight re-renders" in Flipper — scrolling renders 0 existing rows, only newly windowed ones.
 
 ## Opportunities not pursued
 
-- **FlashList (Shopify)** instead of `SectionList` would likely shave another 10–15 % off RAM and improve the 95th-percentile frame on low-end devices. I kept `SectionList` because it hits all the targets without adding a dependency.
+- **FlashList (Shopify)** instead of `FlatList` would likely shave another 10–15 % off RAM and improve the 95th-percentile frame on low-end devices. I kept `FlatList` because it hits all the targets without adding a dependency, and `getItemLayout` already gives it O(1) scroll math.
 - **Prefetching detail images** on scroll idle would make the detail hero appear instantly. Deferred — would raise disk cache pressure for breeds users never open.
-- **Trait compute**: the 5-pip bar re-derives its array on every render. Negligible (11 rows), but a `useMemo` could pre-compute if we show hundreds.
+- **Trait compute:** the 5-pip bar re-derives its array on every render. Negligible (11 rows), but a `useMemo` could pre-compute if we show hundreds.

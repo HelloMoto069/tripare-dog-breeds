@@ -1,6 +1,6 @@
 # Tripare Dog Breeds — React Native
 
-Production-grade **Dog Breed Explorer** for iOS & Android. Browse all 283 breeds from [Dog API v2](https://dogapi.dog/docs/api-v2) with filters, offline support, and a details view that takes the 11 numeric trait scores seriously.
+Production-grade **Dog Breed Explorer** for iOS & Android. Browse the full [Dog API v2](https://dogapi.dog/docs/api-v2) catalogue (~300 breeds today) with filters, offline support, and a details view that takes the 11 numeric trait scores seriously.
 
 - React Native **0.76** (bare CLI, no Expo) + **TypeScript strict**
 - React Query + AsyncStorage persister for offline-first reads
@@ -49,19 +49,22 @@ End-to-end setup is < 3 minutes on a warm machine (Metro bootstrap is the only s
 
 Three layers:
 
-1. **Data** — a tiny `fetchJson` wrapper with timeout/retry calls Dog API v2 and a `normalize.ts` pass flattens JSON:API wrappers into plain `Breed` objects.
+1. **Data** — a tiny `fetchJson` wrapper with timeout/retry calls Dog API v2; `normalize.ts` flattens JSON:API wrappers into plain `Breed` objects (images inline from `attributes.images`, temperament lifted out of `traits`, groups enriched from a separately-fetched `/groups` lookup).
 2. **State** — React Query owns all server data (and persists the whole cache to AsyncStorage). Zustand owns filters, the network pill, and sync metadata.
-3. **UI** — React Navigation native-stack; the big list uses a windowed `SectionList` with memoised cards; the detail screen is a `TabView` of Overview / Traits / Gallery.
+3. **UI** — React Navigation native-stack; the big list uses a windowed `FlatList` with flattened section headers, `getItemLayout`, and memoised cards; the detail screen is a `TabView` of Overview / Traits / Gallery.
 
 ```mermaid
 flowchart LR
-    API[Dog API v2] -->|6 pages, parallel| N[normalize]
+    API[Dog API v2] -->|single call, page[size]=1000| N[normalize]
+    API2[GET /groups] --> N
     N --> RQ[(React Query)]
     RQ --> AS[(AsyncStorage)]
     RQ --> H[hooks]
     H --> UI[Screens]
     NI[NetInfo] -->|reconnect| RQ
 ```
+
+> **Why one call, not six:** the brief described a 6-page × 48-record fan-out, but the real swagger (dogapi.dog/api-docs/v2/swagger.json) caps `page[size]` at 1000 and returns the whole collection in a single GET. One request is simpler and faster; a paged fallback (`meta.pagination.last` walk, 48/page fan-out via `Promise.all`) stays wired as a graceful degrade. The API has **no `include=` support** either, so group names are resolved client-side.
 
 More detail in [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md).
 
@@ -75,7 +78,7 @@ Server data (breeds, groups) is governed by React Query: retries, dedup, persist
 
 ### Database — AsyncStorage via React Query's persister
 
-The whole 283-breed payload is ~300 KB JSON. That fits well inside AsyncStorage's per-key budget, reads in < 100 ms, and persists for free through `@tanstack/query-async-storage-persister`. Choosing WatermelonDB would have been earning a schema, migrations, and a sync engine I don't need for read-only data. If the product grew to offline mutations (favourites across devices, say), I'd migrate — the data access all lives behind `hooks/useBreeds.ts`, so the blast radius is small.
+The whole breed payload is 300–400 KB JSON. That fits well inside AsyncStorage's per-key budget, reads in < 100 ms, and persists for free through `@tanstack/query-async-storage-persister`. Choosing WatermelonDB would have been earning a schema, migrations, and a sync engine I don't need for read-only data. If the product grew to offline mutations (favourites across devices, say), I'd migrate — the data access all lives behind `hooks/useBreeds.ts`, so the blast radius is small.
 
 ### Offline sync strategy
 

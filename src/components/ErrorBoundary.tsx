@@ -5,13 +5,13 @@ type Props = {children: React.ReactNode};
 type State = {error: Error | null};
 
 export class ErrorBoundary extends React.Component<Props, State> {
-  state: State = {error: null};
+  override state: State = {error: null};
 
   static getDerivedStateFromError(error: Error): State {
     return {error};
   }
 
-  componentDidCatch(error: Error): void {
+  override componentDidCatch(error: Error): void {
     // Keep the log so native console / Flipper can pick it up.
     // eslint-disable-next-line no-console
     console.warn('ErrorBoundary caught:', error);

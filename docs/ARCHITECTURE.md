@@ -31,8 +31,9 @@
 
 ```mermaid
 flowchart LR
-    A[Dog API v2] -->|6 pages, parallel| B[api/breeds.ts]
-    B -->|normalize| C[(React Query cache)]
+    A[Dog API v2] -->|single call, page[size]=1000| B[api/breeds.ts]
+    A2[GET /groups] --> B
+    B -->|normalize + group enrich| C[(React Query cache)]
     C -->|async-storage persister| D[(AsyncStorage)]
     C --> E[useBreeds]
     E --> F[useFilteredSections<br/>filter + group by]
@@ -45,10 +46,10 @@ flowchart LR
 
 ### Read path (first launch, online)
 1. `queryClient` hydrates from AsyncStorage (empty on first launch).
-2. `useBreeds` fires `fetchAllBreeds`, which fans out 6 `fetch` calls in parallel and merges the results into one normalised dataset (283 `Breed` objects).
-3. `normalize.ts` flattens JSON:API `data`/`relationships`/`included` into plain `Breed` objects and derives a `sizeBand` from the weight ranges.
+2. `useBreeds` first resolves `/groups` (cached or inline), then fires `fetchAllBreeds`, which makes **one** `GET /breeds?page[size]=1000&filter[has_images]=true` — the swagger spec caps `page[size]` at 1000 and the full collection (~283–340 records) fits in a single response. A paged fallback (`meta.pagination.last` walk, then a 48-per-page fan-out) kicks in only if the server rejects the large size.
+3. `normalize.ts` flattens JSON:API `data`/`relationships` into plain `Breed` objects, reads `attributes.images[]` directly (the API has no `include` support), splits `traits.temperament` out of the numeric trait grid, and derives a `sizeBand` from the kg weight ranges.
 4. React Query stores the result; the AsyncStorage persister serialises it throttled at 1 s.
-5. UI renders a `SectionList` grouped by breed group; `useFilteredSections` memoises the filter+group work.
+5. UI renders a `FlatList` with flattened section headers (`getItemLayout` for O(1) scroll); `useFilteredSections` memoises the filter+group work.
 
 ### Read path (second launch, offline)
 1. Persister rehydrates `['breeds','all']` → UI paints immediately.
@@ -66,6 +67,6 @@ flowchart LR
 
 ## Performance notes
 
-- **List:** `SectionList` with `removeClippedSubviews`, `windowSize=8`, `initialNumToRender=12`. Cards are `React.memo` on breed id.
+- **List:** `FlatList` with section headers flattened into the item stream, `getItemLayout` giving O(1) scroll offsets, `removeClippedSubviews`, and window sizes derived from `useWindowDimensions` (a tablet renders more rows up front than a phone). Cards are `React.memo` on breed id.
 - **Images:** `react-native-fast-image` for list thumbs and detail hero. Thumbs ask for `priority: low` so scrolling never contends with the hero image loading.
 - **Compute:** `useFilteredSections` runs the filter pipeline once per `(breeds, filters)` change; the search string is debounced 220 ms so a fast typist does not trigger six re-renders.
