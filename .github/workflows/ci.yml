@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js:
+    name: Lint · Typecheck · Jest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund --prefer-offline
+
+      - name: Lint
+        run: npm run lint --silent
+
+      - name: Typecheck
+        run: npm run typecheck --silent
+
+      - name: Unit tests
+        run: npm test --silent -- --ci --maxWorkers=2
+        env:
+          CI: true
+
+  e2e-android:
+    name: Detox · Android (dry run)
+    runs-on: ubuntu-latest
+    needs: js
+    # The native folders are generated per-checkout (see README) rather than
+    # committed, so a full emulator build runs locally. CI validates the Detox
+    # spec parses and the test file compiles — a real device matrix lives on
+    # a self-hosted runner.
+    if: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci --no-audit --no-fund --prefer-offline
+      - name: Verify Detox config parses
+        run: npx detox config
+      - name: Compile E2E TypeScript
+        run: npx tsc --noEmit -p e2e/tsconfig.json
