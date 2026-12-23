@@ -55,6 +55,8 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
   );
   const filterCount = useMemo(() => activeFilterCount(appliedFilters), [appliedFilters]);
 
+  const sortBy = useFiltersStore(s => s.sortBy);
+
   const toggleSection = useCallback((title: string) => {
     setCollapsed(prev => {
       const next = new Set(prev);
@@ -84,14 +86,20 @@ export function BreedListScreen({navigation}: RootStackScreenProps<'BreedList'>)
       off.push(y);
       y += HEADER_H;
       if (isCollapsed) continue;
-      for (const b of sec.data) {
+
+      const sortedData = [...sec.data].sort((a,b)=> {
+        const result = a.name.localeCompare(b.name);
+        return sortBy === 'asc' ? result : -result;
+      })
+
+      for (const b of sortedData) {
         flat.push({kind: 'breed', breed: b, key: b.id});
         off.push(y);
         y += ROW_H;
       }
     }
     return {items: flat, offsets: off};
-  }, [sections, collapsed]);
+  }, [sections, collapsed, sortBy]);
 
   const onPressBreed = useCallback(
     (b: Breed) => navigation.navigate('BreedDetail', {id: b.id, name: b.name}),

@@ -24,6 +24,7 @@ type Props = {
   groups: Group[];
 };
 
+
 const COATS: CoatLength[] = ['short', 'medium', 'long', 'hairless'];
 const TRAIT_OPTIONS: {key: TraitKey; label: string}[] = [
   {key: 'good_with_children', label: 'Good with kids'},
@@ -34,11 +35,14 @@ const TRAIT_OPTIONS: {key: TraitKey; label: string}[] = [
 ];
 
 export function FilterSheet({visible, onClose, groups}: Props) {
+  // const [sortBy, setSortBy] = React.useState<'asc' | 'desc'>('asc');
+
   const t = useTheme();
   const f = useFiltersStore();
   const count = useMemo(() => activeFilterCount(f), [f]);
   const qc = useQueryClient();
   const totalBreeds = qc.getQueryData<Breed[]>(QUERY_KEYS.breedsAll)?.length ?? 0;
+
 
   return (
     <Modal
@@ -90,6 +94,20 @@ export function FilterSheet({visible, onClose, groups}: Props) {
                 ))}
               </View>
             </Group>
+
+            <Group label="Short by Alphabet">
+              <View style={styles.chipRow}>
+                {(['asc', 'desc'] as const).map(v => (
+                  <Chip
+                    key={v}
+                    label={v === 'asc' ? 'A-Z' : 'Z-A'}
+                    selected={f.sortBy === v}
+                    onPress={() => f.setSortBy(v)}
+                  />
+                ))}
+              </View>
+            </Group>
+            
 
             <Group label="Size">
               <View style={styles.chipRow}>

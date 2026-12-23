@@ -3,6 +3,7 @@ import {normalizeText} from './format';
 
 export type FilterState = {
   query: string;
+  sortBy: 'asc' | 'desc';
   groupIds: string[];
   sizes: SizeBand[];
   coats: CoatLength[];
@@ -12,6 +13,7 @@ export type FilterState = {
 
 export const EMPTY_FILTERS: FilterState = {
   query: '',
+  sortBy: 'asc' as const,
   groupIds: [],
   sizes: [],
   coats: [],

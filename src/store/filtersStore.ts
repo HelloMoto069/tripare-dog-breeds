@@ -5,6 +5,7 @@ import {EMPTY_FILTERS, type FilterState} from '@/utils/filter';
 type FiltersStore = FilterState & {
   setQuery: (q: string) => void;
   toggleGroup: (id: string) => void;
+  setSortBy: (v: 'asc' | 'desc') => void;
   toggleSize: (s: SizeBand) => void;
   toggleCoat: (c: CoatLength) => void;
   setHypoallergenic: (v: 'any' | 'yes' | 'no') => void;
@@ -19,7 +20,9 @@ function toggle<T>(list: T[], value: T): T[] {
 
 export const useFiltersStore = create<FiltersStore>(set => ({
   ...EMPTY_FILTERS,
+  
   setQuery: q => set({query: q}),
+  setSortBy:  (v: 'asc' | 'desc') => set({sortBy: v}),
   toggleGroup: id => set(s => ({groupIds: toggle(s.groupIds, id)})),
   toggleSize: v => set(s => ({sizes: toggle(s.sizes, v)})),
   toggleCoat: v => set(s => ({coats: toggle(s.coats, v)})),
